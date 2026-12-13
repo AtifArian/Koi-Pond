@@ -150,7 +150,7 @@ function start(gl: GL) {
   // Day-cycle time runs apart from the motion clock so a legend can stretch its phase
   // (rate < 1) and a cheat code can fast-forward to it (rate > 1). The palette is continuous,
   // so changing the rate never makes a jump.
-  let dayT = 0, prevClock = -1, dayRate = 1, dtc = 0;
+  let dayT = 0, prevClock = -1, dayRate = 1, dtc = 0, deepNight = 0;
   const minDt = fpsCap ? 1000 / fpsCap - 1 : 0;
   const onEat = (x: number, y: number) => addRipple(x, y, 0.5);
 
@@ -167,7 +167,7 @@ function start(gl: GL) {
     prevClock = clock;
     const t = ((clock % LOOP) + LOOP) % LOOP; // motion loop
     const day = ((dayT % DAY) + DAY) % DAY; // day cycle
-    palette(day);
+    palette(day, deepNight);
     updateInput(now / 1000, reduced);
     legendTick(day);
     updateKoi(clock, aspect, koiScale, wand[0], wand[1], wand[2] > 0.5);
@@ -248,7 +248,7 @@ function start(gl: GL) {
   // The golden dragon only visits by day, the celestial koi only by night, and while one visits
   // the day cycle slows so its phase lasts 20 s longer.
   // Rare: 1 in 25 page loads, plus 1 in 50 per day cycle on long visits (waits for its phase).
-  // Cheat codes fast-forward the sky to the right phase: typing "anhu" = golden dragon,
+  // Cheat codes bring it at once and glide the sky to the right phase: typing "anhu" = golden dragon,
   // "naba" = celestial. Phones: tap "living pond"
   // 7 times = golden dragon, hold it 2 s = celestial. ?legend=dragon|celestial shows one mid-pond.
   const lrand = rng(seed ^ 0x1e9e);
@@ -259,28 +259,40 @@ function start(gl: GL) {
   const EXTRA = 20, SLOW = 0.2; // +20 s: 25 s real covers 5 s of day-cycle time
   const toast = document.getElementById('toast') as HTMLElement;
   let toastAt = -1, toastKind: 4 | 5 = 4, toastTimer = 0, lastCycle = -1;
-  let want: 0 | 4 | 5 = 0, rush = false, hold = 0;
+  let want: 0 | 4 | 5 = 0, hold = 0, skyTo = -1, visiting: 0 | 4 | 5 = 0;
+  function summon(kind: 4 | 5) {
+    summonLegend(kind, clock - 3.5, lrand); // starts right at the pond's edge
+    toastAt = clock + 1.5; // announce once it is in view
+    toastKind = kind;
+    hold = EXTRA;
+    visiting = kind;
+    want = 0;
+  }
   function legend(kind: 4 | 5, fast: boolean) {
     if (legendBusy(clock) || (want && !fast)) return; // a cheat code overrides a waiting random visit
-    want = kind;
-    rush = fast;
+    if (!fast) { want = kind; return; } // a random visit waits for its phase
+    // a cheat code: the fish comes now, and the sky glides the short way (back or forward) to its phase
+    const [w0, w1] = WIN[kind], day = ((dayT % DAY) + DAY) % DAY;
+    if (!(day >= w0 && day < w1)) skyTo = (w0 + w1) / 2;
+    summon(kind);
   }
   function legendTick(day: number) {
     dayRate = 1;
-    if (hold > 0) { // stretch the legend's phase
+    if (skyTo >= 0) { // gliding to the legend's phase: fast, easing in, by the shorter way round
+      const d = ((((skyTo - day + DAY / 2) % DAY) + DAY) % DAY) - DAY / 2;
+      if (Math.abs(d) < 0.2) skyTo = -1;
+      else dayRate = Math.sign(d) * Math.min(12, 1 + 4 * Math.abs(d));
+    } else if (hold > 0) { // stretch the legend's phase
       dayRate = SLOW;
       hold -= dtc * (1 - SLOW);
     }
     if (want) {
       const [w0, w1] = WIN[want];
-      if (day >= w0 && day < w1) {
-        summonLegend(want, clock, lrand);
-        toastAt = clock + 4; // announce once it is swimming in
-        toastKind = want;
-        hold = EXTRA;
-        want = 0;
-      } else if (rush) dayRate = 8; // ~5 s at most to reach the right phase
+      if (day >= w0 && day < w1) summon(want);
     }
+    if (visiting && !legendBusy(clock)) visiting = 0;
+    // the deepest dark of the night only while the celestial koi visits
+    deepNight += ((visiting === 5 ? 1 : 0) - deepNight) * Math.min(1, dtc * 0.5);
     if (toastAt >= 0 && clock >= toastAt) {
       toastAt = -1;
       toast.textContent = `a rare event · the ${NAME[toastKind]} has appeared`;

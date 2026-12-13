@@ -38,7 +38,7 @@ export const pal = new Float32Array(12);
  * t = seconds into the DAY cycle. Closed Catmull-Rom through the keys: no plateaus or
  * kinks at the keys, and DAY wraps straight back into the first key.
  */
-export function palette(t: number) {
+export function palette(t: number, deep = 0) {
   const n = KEYS.length;
   let i = n - 1;
   while (i > 0 && KEYS[i][0] > t) i--;
@@ -50,6 +50,11 @@ export function palette(t: number) {
     const v = 0.5 * (2 * b + (c - a) * s + (2 * a - 5 * b + 4 * c - d) * s2 + (3 * b - a - 3 * c + d) * s3);
     pal[j - 1] = j === 11 ? Math.min(1, Math.max(0, v)) : Math.max(0, v); // night stays in 0..1
   }
+  // the keys hold the deepest night; an ordinary night is lifted a little, and only the
+  // celestial koi's visit (deep -> 1) lets it sink all the way
+  const lift = pal[10] * (1 - deep);
+  for (let j = 0; j < 9; j++) pal[j] *= 1 + 0.6 * lift;
+  pal[11] *= 1 + 0.3 * lift;
 }
 
 const smooth = (e0: number, e1: number, x: number) => {

@@ -29,7 +29,7 @@ Before you share links, set `og:image` in `index.html` to an absolute URL on you
 | `D` | debug HUD: fps, frame ms, cell size, grid, seed, day-cycle time |
 | `C` | code panel with this project's source (loaded on demand) |
 
-Food and the wand's light add a temporary offset to a koi's route. A koi notices the dipped wand only within 0.25 of the pond height and lets go over about 6 s after the wand leaves the water. While a koi is away its route pauses, so afterwards it goes back to the spot where it left and carries on from there, instead of dashing to where its route would have moved on. Normal koi drift back slowly (timed by distance); the legendary fish return quickly.
+Food and the wand's light take a koi off its route for a while. Off the route it is steered like a real fish: it has a heading and a speed, never turns tighter than about a third of its own body length (so its body never folds or curls into a ring), keeps clear of other koi and of the pond's edges, and drops back instead of riding on top of one going its way. Each koi also has its own pace. A koi notices the dipped wand only within 0.25 of the pond height; when the wand leaves the water its light stays where it was lifted. While a koi is away its route pauses, so afterwards it swims back to the spot where it left, lines up with the route and fades back onto it, instead of dashing to where its route would have moved on. Normal koi swim back calmly; the legendary fish return quickly.
 
 ### Legendary fish (easter egg)
 
@@ -40,7 +40,7 @@ Two rare visitors, each with its own trigger. When one arrives, a small "a rare 
 | golden dragon koi: big, gold, long veil fins, whiskers, sparkle trail | daytime only | type `anhu` | tap "living pond" 7 times |
 | celestial koi: indigo body full of twinkling stars, glowing rim | night only | type `naba` | hold "living pond" for 2 s |
 
-Each page load has a 1 in 25 chance of one of them, and every day cycle adds a 1 in 50 chance. A random visit waits for its time of day. A cheat code fast-forwards the sky to it. `?legend=dragon` or `?legend=celestial` puts one in the middle of the pond (for screenshots, works with `?t=`).
+Each page load has a 1 in 25 chance of one of them, and every day cycle adds a 1 in 50 chance. A random visit waits for its time of day. A cheat code brings the fish at once, swimming in from the edge, while the sky glides the shorter way round (backward if that is nearer) to its time of day. Ordinary nights stay a little lighter; the night only sinks to its deepest dark while the celestial koi is visiting. `?legend=dragon` or `?legend=celestial` puts one in the middle of the pond (for screenshots, works with `?t=`).
 
 ## URL options
 
@@ -49,7 +49,7 @@ Each page load has a 1 in 25 chance of one of them, and every day cycle adds a 1
 - `?seed=123`: reproduces one pond layout. The D HUD shows the current seed.
 - `?t=24`: freezes time at 24 s (dusk). Compare `?t=39.99` and `?t=0` to check the day seam.
 
-`npm run check` asserts the day seam numerically: no palette step across 40 s → 0 s may be bigger than an ordinary frame step. It also tries 40 ponds on landscape, square and portrait screens and checks that the koi move smoothly, never stall, stay inside the pond, and never turn so tightly that a body folds. Then it drops six bits of food at once and checks they all get eaten, and checks that koi return to their routes calmly after eating or following the wand.
+`npm run check` asserts the day seam numerically: no palette step across 40 s → 0 s may be bigger than an ordinary frame step. It also tries 40 ponds on landscape, square and portrait screens and checks that the koi move smoothly, never stall, stay inside the pond, and never turn so tightly that a body folds or curls into a ring. Then it drops six bits of food at once and checks they all get eaten without two koi stacking up, and checks that koi return to their routes calmly, with smooth bodies, after eating or after following a dragged wand.
 
 ## How it renders
 

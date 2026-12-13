@@ -154,10 +154,10 @@ const depth = new Float32Array(KOI_N);
 const order = new Int8Array(KOI_N);
 const DT = 1 / 90;
 
-export function updateKoi(clock: number, A: number) {
+export function updateKoi(clock: number, A: number, size = 1) {
   const t = ((clock % LOOP) + LOOP) % LOOP;
   for (let k = 0; k < KOI_N; k++) {
-    const K = KOI[k], b = k * 30, seg = K.len / 9;
+    const K = KOI[k], b = k * 30, seg = (K.len * size) / 9;
     headAt(k, clock, A);
     heads[k * 2] = ox;
     heads[k * 2 + 1] = oy;
@@ -188,7 +188,7 @@ export function updateKoi(clock: number, A: number) {
       spine[b + idx * 3] = 2 * spine[b + (idx - 1) * 3] - spine[b + (idx - 2) * 3];
       spine[b + idx * 3 + 1] = 2 * spine[b + (idx - 1) * 3 + 1] - spine[b + (idx - 2) * 3 + 1];
     }
-    for (let i = 0; i < 10; i++) spine[b + i * 3 + 2] = K.width * PROFILE[i];
+    for (let i = 0; i < 10; i++) spine[b + i * 3 + 2] = K.width * size * PROFILE[i];
   }
 
   // depth sort: deepest first so shallow koi draw on top
@@ -209,7 +209,7 @@ export function updateKoi(clock: number, A: number) {
       let tx = spine[b + i0 * 3] - spine[b + i1 * 3], ty = spine[b + i0 * 3 + 1] - spine[b + i1 * 3 + 1];
       const tl = Math.hypot(tx, ty) || 1;
       tx /= tl; ty /= tl;
-      const amp = K.len * (0.015 + 0.075 * Math.pow(i / 9, 1.6)) * Math.sin(phase - i * 0.65);
+      const amp = K.len * size * (0.015 + 0.075 * Math.pow(i / 9, 1.6)) * Math.sin(phase - i * 0.65);
       koiData[out + i * 4] = spine[b + i * 3] - ty * amp;
       koiData[out + i * 4 + 1] = spine[b + i * 3 + 1] + tx * amp;
       koiData[out + i * 4 + 2] = spine[b + i * 3 + 2];

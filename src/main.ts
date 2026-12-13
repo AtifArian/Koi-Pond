@@ -70,18 +70,24 @@ function start(gl: GL) {
   let reduced = reducedMQ.matches;
   reducedMQ.addEventListener('change', () => { reduced = reducedMQ.matches; });
 
-  let cellCss = qCell || 8, cellPx = 0, cols = 0, rows = 0, aspect = 1;
+  // Phones: 8 px cells give only ~48 columns on a 390 px screen, which looks blocky.
+  // Small screens use 5 px cells and allow DPR 2 so the tiny glyphs stay crisp (still < 1.4 M px).
+  const isSmall = () => Math.min(innerWidth, innerHeight) < 600;
+  let small = isSmall();
+  let cellCss = qCell || (small ? 5 : 8), cellPx = 0, cols = 0, rows = 0, aspect = 1, koiScale = 1;
   let warmUntil = 0, acc = 0, accN = 0, fastSince = -1;
   const adaptive = !qCell;
 
   function rebuild() {
-    const dpr = Math.min(devicePixelRatio || 1, 1.5);
+    if (adaptive && isSmall() !== small) { small = !small; cellCss = small ? 5 : 8; }
+    const dpr = Math.min(devicePixelRatio || 1, small ? 2 : 1.5);
     canvas.width = Math.round(innerWidth * dpr);
     canvas.height = Math.round(innerHeight * dpr);
     cellPx = Math.max(2, Math.round(cellCss * dpr));
     cols = Math.ceil(canvas.width / cellPx);
     rows = Math.ceil(canvas.height / cellPx);
     aspect = cols / rows;
+    koiScale = Math.min(1, 0.45 + 0.55 * aspect); // portrait: koi sized to the narrow width
 
     gl.activeTexture(gl.TEXTURE2);
     buildAtlas(gl, atlasTex, cellPx);
@@ -149,7 +155,7 @@ function start(gl: GL) {
     clock = frozenT >= 0 ? frozenT : (now / 1000) * (reduced ? 0.25 : 1);
     const t = ((clock % LOOP) + LOOP) % LOOP;
     palette(t);
-    updateKoi(clock, aspect);
+    updateKoi(clock, aspect, koiScale);
     updatePellets(clock, onEat);
     dragonfly(t, lotus[4], lotus[5], aspect);
     fireflies(t, aspect);

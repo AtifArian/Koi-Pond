@@ -1,7 +1,7 @@
 # living pond
 
 A full-screen koi pond drawn in text glyphs. Raw WebGL2, no runtime dependencies.
-The day cycle runs on a seamless 40 s loop: morning → gold peak → blue dusk → firefly night → slow dawn → morning. Every page load rolls a new pond: pad and lotus layout, stones, willow, and each koi's coat and wandering. The koi drift on smooth random curves that never repeat.
+The day cycle runs on a seamless 40 s loop: morning → gold peak → blue dusk → firefly night → slow dawn → morning. Every page load rolls a new pond: pad and lotus layout, stones, willow, and each koi's coat and route. Each koi swims one of 8 smooth looping routes (oval, figure eight, bean, egg, peanut and more), randomly mirrored, reversed and shifted, so no two koi share a route.
 
 ## Run
 
@@ -25,11 +25,11 @@ Before you share links, set `og:image` in `index.html` to an absolute URL on you
 | move the pointer | the wand skims the surface and leaves small ripples |
 | press / drag | the wand dips in and swirls the water; lily pads (and their lotus) get dragged along and spin. Koi near the wand follow its light and circle it |
 | hold still while pressed | a slow whirl keeps turning |
-| quick tap / click | drops food (the two nearest koi swim up to eat it) and nudges nearby pads away |
+| quick tap / click | drops food and nudges nearby pads away. Up to two koi swim to each drop; drop several and the koi work through them, each picking the nearest drop still holding food |
 | `D` | debug HUD: fps, frame ms, cell size, grid, seed, day-cycle time |
 | `C` | code panel with this project's source (loaded on demand) |
 
-Food and the wand's light add a temporary offset to a koi's wandering curve. A koi notices the dipped wand only within 0.25 of the pond height and lets go about 2 s after the wand leaves the water. The offsets fall back to exactly zero, and the koi carry on wandering.
+Food and the wand's light add a temporary offset to a koi's route. A koi notices the dipped wand only within 0.25 of the pond height and lets go over about 6 s after the wand leaves the water. While a koi is away its route pauses, so afterwards it goes back to the spot where it left and carries on from there, instead of dashing to where its route would have moved on. Normal koi drift back slowly (timed by distance); the legendary fish return quickly.
 
 ### Legendary fish (easter egg)
 
@@ -49,7 +49,7 @@ Each page load has a 1 in 25 chance of one of them, and every day cycle adds a 1
 - `?seed=123`: reproduces one pond layout. The D HUD shows the current seed.
 - `?t=24`: freezes time at 24 s (dusk). Compare `?t=39.99` and `?t=0` to check the day seam.
 
-`npm run check` asserts the day seam numerically: no palette step across 40 s → 0 s may be bigger than an ordinary frame step. It also checks that koi move smoothly, stay inside the pond and do not repeat.
+`npm run check` asserts the day seam numerically: no palette step across 40 s → 0 s may be bigger than an ordinary frame step. It also tries 40 ponds on landscape, square and portrait screens and checks that the koi move smoothly, never stall, stay inside the pond, and never turn so tightly that a body folds. Then it drops six bits of food at once and checks they all get eaten, and checks that koi return to their routes calmly after eating or following the wand.
 
 ## How it renders
 
@@ -77,7 +77,7 @@ src/main.ts         setup, loop, resize, adaptive quality, HUD, keys
 src/gl.ts           WebGL2 helpers
 src/atlas.ts        glyph atlas
 src/timeline.ts     CUE table, day palette, dragonfly, fireflies
-src/koi.ts          koi wandering, spines, feeding, wand lure
+src/koi.ts          koi routes, spines, feeding, wand lure, legendary fish
 src/interact.ts     wand: ripples, swirl, tap-to-feed
 src/staticLayer.ts  stone bake + pad / lotus / willow layout
 src/pads.ts         floating pads: swirl drag, tap push, spring home

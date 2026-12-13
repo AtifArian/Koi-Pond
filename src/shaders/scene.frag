@@ -21,7 +21,7 @@ uniform vec4 uStrand[16];  // anchor x, length, phase, thickness
 uniform vec4 uFly;         // x, y, heading, visible
 uniform float uFlyWing;    // 1 flying, 0 resting
 uniform vec4 uFire[10];    // x, y, brightness
-uniform vec4 uFood[12];    // x, y, alpha
+uniform vec4 uFood[24];    // x, y, alpha (8 drops x 3 pellets)
 uniform vec4 uRipple[6];   // x, y, age, amp
 uniform vec4 uSwirl[16];    // x, y, vx, vy
 uniform float uSwirlA[16];  // signed strength (sign = twist direction)
@@ -311,7 +311,7 @@ void main() {
   }
 
   // food pellets
-  for (int i = 0; i < 12; i++) {
+  for (int i = 0; i < 24; i++) {
     vec4 f = uFood[i];
     if (f.z <= 0.0) continue;
     if (length(p - f.xy) < uCell * 0.8) {

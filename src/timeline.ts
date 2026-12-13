@@ -1,18 +1,24 @@
-// Every timed thing reads from this table. All motion repeats exactly every LOOP seconds.
+// Every timed thing reads from this table.
+// Motion (koi, caustics, willow, bob) repeats every LOOP seconds; the day cycle (palette,
+// dragonfly, night) repeats every DAY seconds. DAY is a whole multiple of LOOP, so the
+// whole scene still loops seamlessly every DAY seconds.
 
 export const LOOP = 20;
+export const DAY = 40;
 export const TAU = Math.PI * 2;
 
+/** Seconds into the DAY cycle. */
 export const CUE = {
   morning: 0,
-  flyIn: 2, // dragonfly enters
-  land: 4.4, // touches down on a lotus
-  peak: 6,
-  takeOff: 9,
-  flyOut: 11.4, // gone off-screen
-  dusk: 12,
-  evening: 15,
-  return: 18.5,
+  flyIn: 4, // dragonfly enters
+  land: 6.4, // touches down on a lotus
+  peak: 10,
+  takeOff: 13,
+  flyOut: 15.4, // gone off-screen
+  dusk: 20,
+  evening: 26,
+  night: 31,
+  dawn: 36, // then a slow 4 s ramp back into morning at DAY = 0
 };
 
 // t, deep rgb, shallow rgb, light rgb, caustic, night, ambient
@@ -21,22 +27,29 @@ const KEYS = [
   [CUE.peak, 0.05, 0.16, 0.1, 0.19, 0.38, 0.2, 1.0, 0.85, 0.52, 1.0, 0.0, 1.15],
   [CUE.dusk, 0.025, 0.07, 0.16, 0.07, 0.18, 0.34, 0.6, 0.68, 1.0, 0.5, 0.15, 0.8],
   [CUE.evening, 0.012, 0.04, 0.075, 0.035, 0.1, 0.15, 0.45, 0.52, 0.78, 0.18, 1.0, 0.6],
-  [CUE.return, 0.016, 0.055, 0.08, 0.05, 0.15, 0.17, 0.85, 0.7, 0.8, 0.35, 0.45, 0.65],
+  [CUE.night, 0.01, 0.035, 0.07, 0.03, 0.09, 0.14, 0.42, 0.48, 0.75, 0.15, 1.0, 0.58],
+  [CUE.dawn, 0.02, 0.075, 0.1, 0.06, 0.2, 0.21, 0.85, 0.72, 0.8, 0.45, 0.35, 0.78],
 ];
 
 /** deep[0..2] shallow[3..5] light[6..8] caustic[9] night[10] ambient[11] */
 export const pal = new Float32Array(12);
 
+/**
+ * t = seconds into the DAY cycle. Closed Catmull-Rom through the keys: no plateaus or
+ * kinks at the keys, and DAY wraps straight back into the first key.
+ */
 export function palette(t: number) {
   const n = KEYS.length;
   let i = n - 1;
   while (i > 0 && KEYS[i][0] > t) i--;
-  const a = KEYS[i];
-  const b = KEYS[(i + 1) % n];
-  const tb = i + 1 < n ? b[0] : LOOP;
-  let s = (t - a[0]) / (tb - a[0]);
-  s = s * s * (3 - 2 * s);
-  for (let j = 0; j < 12; j++) pal[j] = a[j + 1] + (b[j + 1] - a[j + 1]) * s;
+  const k0 = KEYS[(i - 1 + n) % n], k1 = KEYS[i], k2 = KEYS[(i + 1) % n], k3 = KEYS[(i + 2) % n];
+  const t2 = i + 1 < n ? k2[0] : DAY;
+  const s = (t - k1[0]) / (t2 - k1[0]), s2 = s * s, s3 = s2 * s;
+  for (let j = 1; j < 13; j++) {
+    const a = k0[j], b = k1[j], c = k2[j], d = k3[j];
+    const v = 0.5 * (2 * b + (c - a) * s + (2 * a - 5 * b + 4 * c - d) * s2 + (3 * b - a - 3 * c + d) * s3);
+    pal[j - 1] = j === 11 ? Math.min(1, Math.max(0, v)) : Math.max(0, v); // night stays in 0..1
+  }
 }
 
 const smooth = (e0: number, e1: number, x: number) => {
@@ -69,6 +82,7 @@ function flyPos(t: number, lx: number, ly: number, A: number) {
   }
 }
 
+/** t = seconds into the DAY cycle */
 export function dragonfly(t: number, lx: number, ly: number, A: number) {
   if (t < CUE.flyIn || t > CUE.flyOut) {
     fly[3] = 0;

@@ -1,7 +1,7 @@
 # living pond
 
 A full-screen koi pond drawn in text glyphs. Raw WebGL2, no runtime dependencies.
-The scene is a pure function of time on a seamless 20 s loop: morning → gold peak → blue dusk → firefly evening → morning.
+Motion runs on a 20 s loop and the day cycle on a 40 s loop (morning → gold peak → blue dusk → firefly night → slow dawn → morning), so the whole scene repeats seamlessly every 40 s.
 
 ## Run
 
@@ -23,23 +23,25 @@ Before you share links, set `og:image` in `index.html` to an absolute URL on you
 | Input | Effect |
 | --- | --- |
 | move the pointer | the wand skims the surface and leaves small ripples |
-| press / drag | the wand dips in and swirls the water, pads and lotus around it |
+| press / drag | the wand dips in and swirls the water; lily pads (and their lotus) get dragged along and spin. Koi near the wand follow its light and circle it |
 | hold still while pressed | a slow whirl keeps turning |
-| quick tap / click | drops food; the two nearest koi swim up to eat it |
+| quick tap / click | drops food (the two nearest koi swim up to eat it) and nudges nearby pads away |
 | `D` | debug HUD: fps, frame ms, cell size, grid |
 | `C` | code panel with this project's source (loaded on demand) |
 
-Koi stay deterministic: food adds a temporary offset to a koi's loop path, and the offset falls back to exactly zero within 8 s.
+Koi stay deterministic when left alone. Food and the wand's light add a temporary offset to a koi's loop path. A koi notices the dipped wand only within 0.25 of the pond height and lets go about 2 s after the wand leaves the water. The offsets fall back to exactly zero, and the koi rejoin their loops.
 
 ## URL options
 
 - `?q=low|mid|high`: fixed cell size of 12 / 8 / 6 px; turns off adaptive quality
 - `?fps=30`: caps the frame rate
-- `?t=12`: freezes the loop at 12 s (useful for checking the 20 s → 0 s seam: compare `?t=19.99` and `?t=0`)
+- `?t=24`: freezes time at 24 s (dusk). Compare `?t=39.99` and `?t=0` to check the seam.
+
+`npm run check` asserts the seam numerically. Across 40 s → 0 s, no palette or koi step may be bigger than an ordinary frame step, and the koi pose at 0 s must equal the pose at 20 s and 40 s.
 
 ## How it renders
 
-1. **Static layer** (`staticLayer.ts`): lily pads (SDF, notch, veins), stones, lotus and willow anchors are baked on the CPU into one RGBA8 texture at grid size. It is rebaked only when the grid size changes.
+1. **Static layer** (`staticLayer.ts`): bottom stones are baked on the CPU into one RGBA8 texture at grid size, rebaked only when the grid size changes. The same pass generates the lily pads, lotus and willow anchors as uniform data. Pads are drawn analytically (SDF with a notch and veins) because they move: `pads.ts` gives each pad an offset and spin, pushed by the wand's swirl and by taps, with a weak spring that brings it home in about 10 s.
 2. **Scene pass** (`scene.frag`): one fragment per glyph cell (about 128×96 at 1024×768). It draws the water, caustics (2 noise layers on circular paths, so they loop), koi as SDF spines, pads, lotus, dragonfly, willow, fireflies, ripples and swirl. Alpha carries a glyph override code, used for edge strokes `/ \ | -`, food `o`, ripples `~` and sparkles.
 3. **Glyph pass** (`glyph.frag`): per screen pixel it fetches one scene texel and picks a glyph from luminance (or the override code). It reads that glyph from a 16-glyph atlas built at startup and tints it with the cell color. A faint gap separates the cells.
 
@@ -65,7 +67,8 @@ src/atlas.ts        glyph atlas
 src/timeline.ts     CUE table, day palette, dragonfly, fireflies
 src/koi.ts          koi paths, spines, feeding
 src/interact.ts     wand: ripples, swirl, tap-to-feed
-src/staticLayer.ts  pads / lotus / stones / willow bake
+src/staticLayer.ts  stone bake + pad / lotus / willow layout
+src/pads.ts         floating pads: swirl drag, tap push, spring home
 src/codePanel.ts    C panel (lazy chunk)
 src/shaders/        fullscreen.vert, scene.frag, glyph.frag
 ```

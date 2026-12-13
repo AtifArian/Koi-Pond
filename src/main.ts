@@ -3,9 +3,10 @@ import sceneFrag from './shaders/scene.frag?raw';
 import glyphFrag from './shaders/glyph.frag?raw';
 import { program, locations, texture, fboTarget, type GL } from './gl';
 import { buildAtlas } from './atlas';
-import { LOOP, pal, palette, fly, dragonfly, fire, fireflies } from './timeline';
+import { LOOP, DAY, pal, palette, fly, dragonfly, fire, fireflies } from './timeline';
 import { koiData, koiInfo, updateKoi, feed, pellets, updatePellets } from './koi';
-import { bakeStatic, lotus, strands } from './staticLayer';
+import { bakeStatic, lotus, strands, padLook } from './staticLayer';
+import { padLive, resetPads, pushPads, updatePads } from './pads';
 import { initInput, updateInput, setScale, addRipple, ripples, swirls, swirlA, wand } from './interact';
 
 const params = new URLSearchParams(location.search);
@@ -45,7 +46,7 @@ function start(gl: GL) {
   const sceneProg = program(gl, vert, sceneFrag);
   const glyphProg = program(gl, vert, glyphFrag);
   const S = locations(gl, sceneProg, [
-    'uGrid', 'uCell', 'uT', 'uDeep', 'uShallow', 'uLight', 'uDay', 'uKoi', 'uKoiInfo', 'uLotus', 'uStrand',
+    'uGrid', 'uCell', 'uT', 'uDeep', 'uShallow', 'uLight', 'uDay', 'uKoi', 'uKoiInfo', 'uLotus', 'uStrand', 'uPad', 'uPadLook',
     'uFly', 'uFlyWing', 'uFire', 'uFood', 'uRipple', 'uSwirl', 'uSwirlA', 'uWand', 'uStatic',
   ] as const);
   const G = locations(gl, glyphProg, ['uScene', 'uAtlas', 'uRes', 'uCellPx', 'uRows', 'uGain'] as const);
@@ -96,11 +97,12 @@ function start(gl: GL) {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, staticTex);
     bakeStatic(gl, cols, rows);
+    resetPads();
 
     gl.useProgram(sceneProg);
     gl.uniform2f(S.uGrid, cols, rows);
     gl.uniform1f(S.uCell, 1 / rows);
-    gl.uniform4fv(S.uLotus, lotus);
+    gl.uniform4fv(S.uPadLook, padLook);
     gl.uniform4fv(S.uStrand, strands);
     gl.useProgram(glyphProg);
     gl.uniform2f(G.uRes, canvas.width, canvas.height);
@@ -153,13 +155,15 @@ function start(gl: GL) {
     last = now;
 
     clock = frozenT >= 0 ? frozenT : (now / 1000) * (reduced ? 0.25 : 1);
-    const t = ((clock % LOOP) + LOOP) % LOOP;
-    palette(t);
-    updateKoi(clock, aspect, koiScale);
-    updatePellets(clock, onEat);
-    dragonfly(t, lotus[4], lotus[5], aspect);
-    fireflies(t, aspect);
+    const t = ((clock % LOOP) + LOOP) % LOOP; // motion loop
+    const day = ((clock % DAY) + DAY) % DAY; // day cycle
+    palette(day);
     updateInput(now / 1000, reduced);
+    updateKoi(clock, aspect, koiScale, wand[0], wand[1], wand[2] > 0.5);
+    updatePellets(clock, onEat);
+    updatePads(dt / 1000);
+    dragonfly(day, lotus[4], lotus[5], aspect);
+    fireflies(t, aspect);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.viewport(0, 0, cols, rows);
@@ -171,6 +175,8 @@ function start(gl: GL) {
     gl.uniform4f(S.uDay, pal[9], pal[10], pal[11], reduced ? 0 : pal[9]);
     gl.uniform4fv(S.uKoi, koiData);
     gl.uniform4fv(S.uKoiInfo, koiInfo);
+    gl.uniform4fv(S.uPad, padLive);
+    gl.uniform4fv(S.uLotus, lotus);
     gl.uniform4f(S.uFly, fly[0], fly[1], fly[2], fly[3]);
     gl.uniform1f(S.uFlyWing, fly[4]);
     gl.uniform4fv(S.uFire, fire);
@@ -223,6 +229,7 @@ function start(gl: GL) {
   initInput(canvas, (x, y) => {
     feed(x, y, clock);
     addRipple(x, y, 1);
+    pushPads(x, y, 0.2);
   });
 
   rebuild();

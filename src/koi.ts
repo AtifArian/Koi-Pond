@@ -1,4 +1,5 @@
-// Koi: hand-made closed paths + feeding offsets. Each koi is a pure function of (clock, food events).
+// Koi: hand-made closed paths + feeding and wand-lure offsets. With no food and the wand out of
+// the water, each koi is exactly its loop path (a pure function of the clock).
 import { LOOP, TAU } from './timeline';
 
 type KF = readonly [t: number, x: number, y: number, depth: number]; // x,y in 0..1 of the screen
@@ -131,7 +132,7 @@ function pathAt(k: number, t: number, A: number) {
   od = Math.min(1, Math.max(0, cr(p0[3], p1[3], p2[3], p3[3])));
 }
 
-/** Head position at absolute clock tau: loop path plus any feeding offset. */
+/** Head position at absolute clock tau: loop path plus feeding and wand-lure offsets. */
 function headAt(k: number, tau: number, A: number) {
   pathAt(k, ((tau % LOOP) + LOOP) % LOOP, A);
   const e = k * 4;
@@ -146,6 +147,69 @@ function headAt(k: number, tau: number, A: number) {
     oy += (ty - oy) * w;
     od += (0.05 - od) * w; // rise to the surface to eat
   }
+  if (tau <= lActive + LDT) {
+    const w0 = lureAt(k, tau);
+    if (w0 > 0) {
+      const w = w0 * w0 * (3 - 2 * w0);
+      // each koi circles the light on its own ring and direction so they don't stack
+      const R = 0.06 + 0.022 * k, om = ((k & 1 ? -1 : 1) * 0.15) / R, ph = om * tau + k * 1.7;
+      ox += (lux + R * Math.cos(ph) - ox) * w;
+      oy += (luy + R * Math.sin(ph) - oy) * w;
+      od += (0.08 - od) * w; // rise toward the light
+    }
+  }
+}
+
+// ---- wand lure ---------------------------------------------------------------
+// While the wand is dipped its light draws the koi. The lure position and each koi's pull are
+// recorded every 1/60 s of clock, so a spine sample at an earlier time sees the pull of that
+// time and the body bends smoothly. Out of the water the pull fades to zero and the koi
+// rejoin their loop paths.
+const LH = 512, LDT = 1 / 60; // ~8.5 s of history, longer than any spine trail
+const JOIN = 0.25, STAY = 0.45; // pond units (pond height = 1)
+const lT = new Float64Array(LH), lX = new Float32Array(LH), lY = new Float32Array(LH);
+const lW = new Float32Array(LH * KOI_N);
+const lw = new Float32Array(KOI_N);
+let lHead = 0, lCount = 0, lActive = -1e9, lx = 0, ly = 0;
+let lc = 0, lux = 0, luy = 0; // lookup cursor (samples back from newest) and result
+
+function sampleLure(clock: number, wx: number, wy: number, on: boolean) {
+  if (lCount && clock < lT[lHead]) lCount = 0; // clock jumped back (reduced-motion toggle)
+  if (lCount && clock - lT[lHead] < LDT) return;
+  const dt = lCount ? Math.min(clock - lT[lHead], 0.1) : 0;
+  let any = false;
+  for (let k = 0; k < KOI_N; k++) any = any || lw[k] > 0;
+  if (!any) { lx = wx; ly = wy; } // light starts where the wand is
+  else { // the light glides after the wand at a pace koi can follow
+    const dx = wx - lx, dy = wy - ly, d = Math.hypot(dx, dy);
+    if (d > 1e-6) { const m = Math.min(d, (0.25 + 2.5 * d) * dt) / d; lx += dx * m; ly += dy * m; }
+  }
+  any = false;
+  lHead = (lHead + 1) % LH;
+  lCount = Math.min(lCount + 1, LH);
+  lT[lHead] = clock; lX[lHead] = lx; lY[lHead] = ly;
+  for (let k = 0; k < KOI_N; k++) {
+    // only koi close to the wand notice it (join within JOIN of the wand); a koi already
+    // following stays while it is within STAY of the light. ~1.4 s to commit, 2 s to let go.
+    const hx = heads[k * 2], hy = heads[k * 2 + 1];
+    const near = lw[k] > 0 ? Math.hypot(hx - lx, hy - ly) < STAY : Math.hypot(hx - wx, hy - wy) < JOIN;
+    lw[k] = Math.min(1, Math.max(0, lw[k] + (on && near ? dt / 1.4 : -dt / 2)));
+    lW[lHead * KOI_N + k] = lw[k];
+    any = any || lw[k] > 0;
+  }
+  if (any) lActive = clock;
+}
+
+/** Lure position (lux, luy) and koi k's pull at clock tau. Lookups must go back in time. */
+function lureAt(k: number, tau: number): number {
+  if (!lCount) return 0;
+  while (lc < lCount - 1 && lT[(lHead - lc + LH) % LH] > tau) lc++;
+  const i0 = (lHead - lc + LH) % LH;
+  if (lc === 0 || lT[i0] > tau) { lux = lX[i0]; luy = lY[i0]; return lW[i0 * KOI_N + k]; }
+  const i1 = (i0 + 1) % LH, f = (tau - lT[i0]) / (lT[i1] - lT[i0]);
+  lux = lX[i0] + (lX[i1] - lX[i0]) * f;
+  luy = lY[i0] + (lY[i1] - lY[i0]) * f;
+  return lW[i0 * KOI_N + k] + (lW[i1 * KOI_N + k] - lW[i0 * KOI_N + k]) * f;
 }
 
 // ---- spine -----------------------------------------------------------------
@@ -154,9 +218,12 @@ const depth = new Float32Array(KOI_N);
 const order = new Int8Array(KOI_N);
 const DT = 1 / 90;
 
-export function updateKoi(clock: number, A: number, size = 1) {
+/** wx, wy: wand position; dipped: wand is in the water (its light lures the koi). */
+export function updateKoi(clock: number, A: number, size: number, wx: number, wy: number, dipped: boolean) {
   const t = ((clock % LOOP) + LOOP) % LOOP;
+  sampleLure(clock, wx, wy, dipped);
   for (let k = 0; k < KOI_N; k++) {
+    lc = 0;
     const K = KOI[k], b = k * 30, seg = (K.len * size) / 9;
     headAt(k, clock, A);
     heads[k * 2] = ox;

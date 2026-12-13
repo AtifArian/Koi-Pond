@@ -1,11 +1,17 @@
-// Baked once per grid size: lily pads, veins, stones -> one RGBA8 texture at cols x rows.
-// R: pad SDF (0.5 = rim, >0.5 inside; sdf = (0.5 - r) / 16 in pond units)
-// G: pad shade (veins)   B: pad hue   A: bottom stones
-// Lotus positions and willow anchors are generated here too and sent as uniforms.
+// Generated once per grid size. Bottom stones are baked into one RGBA8 texture (A channel).
+// Lily pads, lotus and willow anchors are generated here as uniform data: pads move
+// (pads.ts pushes them around with the wand), so they are drawn analytically, not baked.
 import type { GL } from './gl';
 
-/** x, y, radius, phase */
+/** x, y, radius, phase (x, y and phase are updated live by pads.ts) */
 export const lotus = new Float32Array(16);
+/** Pad home: x, y, radius, notch angle (radius 0 = unused slot) */
+export const padHome = new Float32Array(64);
+/** Pad look: hue, shade, 0, 0 */
+export const padLook = new Float32Array(64);
+/** Lotus i sits on pad lotusHost[i], at angle lotusRel[i*3] from its notch and distance lotusRel[i*3+1]; base phase lotusRel[i*3+2] */
+export const lotusHost = new Int8Array(4);
+export const lotusRel = new Float32Array(12);
 /** anchor x, length, phase, thickness */
 export const strands = new Float32Array(64);
 
@@ -48,13 +54,23 @@ export function bakeStatic(gl: GL, cols: number, rows: number) {
   const hosts = pads
     .filter((p) => p[0] > A * 0.55 && p[0] < A - p[2] && p[1] > 0.1 && p[1] < 0.9)
     .sort((a, b) => b[2] - a[2]);
+  padHome.fill(0);
+  padLook.fill(0);
+  pads.forEach((p, i) => {
+    padHome.set(p.slice(0, 4), i * 4);
+    padLook[i * 4] = p[4];
+    padLook[i * 4 + 1] = p[5];
+  });
   for (let i = 0; i < 4; i++) {
     const p = hosts[i] ?? pads[i % pads.length];
-    const away = p[3] + Math.PI; // sit opposite the notch
-    lotus[i * 4] = p[0] + Math.cos(away) * p[2] * 0.2;
-    lotus[i * 4 + 1] = p[1] + Math.sin(away) * p[2] * 0.2;
+    lotusHost[i] = pads.indexOf(p);
+    lotusRel[i * 3] = Math.PI; // sit opposite the notch
+    lotusRel[i * 3 + 1] = p[2] * 0.2;
+    lotusRel[i * 3 + 2] = rnd() * 6.283;
+    lotus[i * 4] = p[0] - Math.cos(p[3]) * p[2] * 0.2;
+    lotus[i * 4 + 1] = p[1] - Math.sin(p[3]) * p[2] * 0.2;
     lotus[i * 4 + 2] = 0.026 + p[2] * 0.15;
-    lotus[i * 4 + 3] = rnd() * 6.283;
+    lotus[i * 4 + 3] = lotusRel[i * 3 + 2];
   }
 
   // stones on the bottom, mostly lower-left
@@ -78,27 +94,10 @@ export function bakeStatic(gl: GL, cols: number, rows: number) {
   }
 
   const data = new Uint8Array(cols * rows * 4);
-  const NOTCH = 0.21;
   for (let j = 0; j < rows; j++) {
     const y = (j + 0.5) * cell;
     for (let i = 0; i < cols; i++) {
       const x = (i + 0.5) * cell;
-      let best = 1e9, g = 0, hue = 0;
-      for (const p of pads) {
-        const dx = x - p[0], dy = y - p[1];
-        if (Math.abs(dx) > p[2] + 0.04 || Math.abs(dy) > p[2] + 0.04) continue;
-        const len = Math.hypot(dx, dy);
-        let ang = Math.atan2(dy, dx) - p[3];
-        ang -= Math.round(ang / (Math.PI * 2)) * Math.PI * 2;
-        const sdf = Math.max(len - p[2], (NOTCH - Math.abs(ang)) * len);
-        if (sdf < best) {
-          best = sdf;
-          const rr = len / p[2];
-          const vein = smooth(0.86, 1, Math.cos(ang * 11)) * smooth(0.12, 0.45, rr) * (1 - smooth(0.85, 1, rr));
-          g = p[5] * (1 - 0.45 * vein) * (0.85 + 0.15 * (1 - rr));
-          hue = p[4];
-        }
-      }
       let st = 0;
       for (const s of stones) {
         const dx = x - s[0], dy = y - s[1];
@@ -107,11 +106,7 @@ export function bakeStatic(gl: GL, cols: number, rows: number) {
         const d = Math.hypot((dx * c + dy * sn) / s[2], (dy * c - dx * sn) / s[3]);
         st = Math.max(st, smooth(1, 0.55, d) * s[5]);
       }
-      const o = (j * cols + i) * 4;
-      data[o] = Math.max(0, Math.min(255, (0.5 - best * 16) * 255));
-      data[o + 1] = g * 255;
-      data[o + 2] = hue * 255;
-      data[o + 3] = st * 255;
+      data[(j * cols + i) * 4 + 3] = st * 255;
     }
   }
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);

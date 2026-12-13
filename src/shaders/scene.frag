@@ -14,6 +14,8 @@ uniform vec4 uDay;         // caustic, night, ambient, sparkle
 uniform vec4 uKoi[40];     // 4 koi x 10 spine points: x, y, radius
 uniform vec4 uKoiInfo[4];  // type, depth, seed
 uniform vec4 uLotus[4];    // x, y, radius, phase
+uniform vec4 uPad[16];     // live lily pads: x, y, radius, notch angle (radius 0 = unused)
+uniform vec4 uPadLook[16]; // hue, shade
 uniform vec4 uStrand[16];  // anchor x, length, phase, thickness
 uniform vec4 uFly;         // x, y, heading, visible
 uniform float uFlyWing;    // 1 flying, 0 resting
@@ -64,7 +66,22 @@ float caustic(vec2 p) {
   return c * c * c * (0.6 + 0.8 * vnoise(p * 23.0 - o1 * 1.3));
 }
 
-float padSdf(vec2 q, float A) { return (0.5 - texture(uStatic, vec2(q.x / A, q.y)).r) * 0.0625; }
+#define NOTCH 0.21
+// Signed distance to the nearest lily pad: a circle with a notch cut toward its center.
+float padSdf(vec2 q) {
+  float best = 1.0;
+  for (int i = 0; i < 16; i++) {
+    vec4 P = uPad[i];
+    if (P.z <= 0.0) continue;
+    vec2 d = q - P.xy;
+    float l = length(d);
+    if (l > P.z + 0.03) continue;
+    float a = atan(d.y, d.x) - P.w;
+    a -= TAU * floor(a / TAU + 0.5);
+    best = min(best, max(l - P.z, (NOTCH - abs(a)) * l));
+  }
+  return best;
+}
 
 // Stroke glyph for an edge whose SDF gradient is g (y points down).
 int edgeCode(vec2 g) {
@@ -183,14 +200,30 @@ void main() {
     col = mix(col, kc.rgb, kc.a);
   }
 
-  // lily pads from the static layer, bobbing a little
+  // lily pads (live positions from pads.ts), bobbing a little
   vec2 sp = pw + 0.0035 * vec2(sin(uT * LW * 2.0 + pw.y * 9.0), cos(uT * LW * 3.0 + pw.x * 7.0));
-  vec4 st = texture(uStatic, vec2(sp.x / A, sp.y));
-  float pd = (0.5 - st.r) * 0.0625;
+  float pd = 1.0, pShade = 0.0, pHue = 0.0;
+  for (int i = 0; i < 16; i++) {
+    vec4 P = uPad[i];
+    if (P.z <= 0.0) continue;
+    vec2 d = sp - P.xy;
+    float l = length(d);
+    if (l > P.z + 0.03) continue;
+    float an = atan(d.y, d.x) - P.w;
+    an -= TAU * floor(an / TAU + 0.5);
+    float sdf = max(l - P.z, (NOTCH - abs(an)) * l);
+    if (sdf < pd) {
+      pd = sdf;
+      float rr = l / P.z;
+      float vein = smoothstep(0.86, 1.0, cos(an * 11.0)) * smoothstep(0.12, 0.45, rr) * (1.0 - smoothstep(0.85, 1.0, rr));
+      pShade = uPadLook[i].y * (1.0 - 0.45 * vein) * (0.85 + 0.15 * (1.0 - rr));
+      pHue = uPadLook[i].x;
+    }
+  }
   if (pd < uCell) {
-    vec2 g = vec2(padSdf(sp + vec2(uCell, 0.0), A), padSdf(sp + vec2(0.0, uCell), A)) - pd;
+    vec2 g = vec2(padSdf(sp + vec2(uCell, 0.0)), padSdf(sp + vec2(0.0, uCell))) - pd;
     float a = smoothstep(uCell * 0.5, -uCell * 0.5, pd);
-    vec3 pc = mix(vec3(0.13, 0.36, 0.12), vec3(0.32, 0.47, 0.1), st.b) * (0.5 + 0.65 * st.g);
+    vec3 pc = mix(vec3(0.13, 0.36, 0.12), vec3(0.32, 0.47, 0.1), pHue) * (0.5 + 0.65 * pShade);
     pc += vec3(0.1, 0.14, 0.04) * smoothstep(-uCell * 2.0, 0.0, pd); // lighter rim
     pc = pc * uLight * uDay.z + uLight * cst * uDay.x * 0.05;
     col = mix(col, pc, a);

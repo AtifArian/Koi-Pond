@@ -29,6 +29,14 @@
       }
       #cap { left: 14px; top: 12px; letter-spacing: 0.06em; }
       #cap span { opacity: 0.55; }
+      #title { pointer-events: auto; -webkit-touch-callout: none; touch-action: manipulation; }
+      #toast {
+        position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 12px); opacity: 0;
+        font: 13px/1.4 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; letter-spacing: 0.05em;
+        color: #fff4d6; background: rgba(4, 14, 12, 0.82); border: 1px solid rgba(255, 220, 140, 0.35);
+        padding: 8px 14px; pointer-events: none; transition: opacity 0.8s, transform 0.8s; white-space: nowrap;
+      }
+      #toast.on { opacity: 1; transform: translate(-50%, 0); }
       #hud { right: 14px; top: 12px; color: #9fe8c8; background: rgba(0, 0, 0, 0.55); padding: 4px 8px; }
       #code {
         position: fixed; left: 0; right: 0; bottom: 0; height: 38vh; margin: 0; overflow: hidden;
@@ -48,8 +56,9 @@
   </head>
   <body>
     <canvas id="c" role="img" aria-label="Animated koi pond drawn in text characters. Move the pointer to make ripples, drag to swirl the water, tap to feed the koi."></canvas>
-    <div id="cap">living pond<span> · drag to swirl · tap to feed</span></div>
+    <div id="cap"><b id="title" style="font-weight:inherit">living pond</b><span> · drag to swirl · tap to feed</span></div>
     <div id="hud" hidden></div>
+    <div id="toast" role="status" aria-live="polite"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

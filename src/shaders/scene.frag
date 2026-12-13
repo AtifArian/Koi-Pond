@@ -11,8 +11,9 @@ uniform vec3 uDeep;
 uniform vec3 uShallow;
 uniform vec3 uLight;
 uniform vec4 uDay;         // caustic, night, ambient, sparkle
-uniform vec4 uKoi[40];     // 4 koi x 10 spine points: x, y, radius
-uniform vec4 uKoiInfo[4];  // type, depth, seed
+uniform vec4 uKoi[50];     // 5 fish x 10 spine points: x, y, radius (slot 5 = legendary visitor)
+uniform vec4 uKoiInfo[5];  // type, depth, seed, bounding radius^2
+uniform vec4 uTrail[8];    // golden dragon sparkle trail: x, y, brightness
 uniform vec4 uLotus[4];    // x, y, radius, phase
 uniform vec4 uPad[16];     // live lily pads: x, y, radius, notch angle (radius 0 = unused)
 uniform vec4 uPadLook[16]; // hue, shade
@@ -100,22 +101,26 @@ vec3 coat(float type, float u, float v, float seed) {
   return vec3(0.78, 0.83, 0.88) * (0.9 + 0.1 * sin(u * 18.0) * sin(v * 9.0));                        // silver
 }
 
-vec4 drawKoi(int k, vec2 p, vec3 under, float cst) {
+// Draws fish k over col. Types 4 (golden dragon) and 5 (celestial) are the rare legends.
+void drawKoi(int k, vec2 p, inout vec3 col, float cst, inout int code) {
   int b = k * 10;
-  vec2 dc = p - uKoi[b + 4].xy;
-  if (dot(dc, dc) > 0.036) return vec4(0.0);
   vec4 info = uKoiInfo[k];
+  vec2 dc = p - uKoi[b + 4].xy;
+  if (dot(dc, dc) > info.w) return;
+  bool dragon = info.x > 3.5 && info.x < 4.5, celestial = info.x > 4.5;
 
   float best = 1e5, bu = 0.0, bv = 0.0;
+  vec2 bdir = vec2(1.0, 0.0);
   for (int j = 0; j < 9; j++) {
     vec4 P = uKoi[b + j], Q = uKoi[b + j + 1];
     vec2 pa = p - P.xy, ba = Q.xy - P.xy;
     float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
     float r = mix(P.z, Q.z, h);
     float d = length(pa - ba * h) - r;
-    if (d < best) { best = d; bu = float(j) + h; bv = (ba.x * pa.y - ba.y * pa.x) / (length(ba) * r); }
+    if (d < best) { best = d; bu = float(j) + h; bv = (ba.x * pa.y - ba.y * pa.x) / (length(ba) * r); bdir = ba / length(ba); }
   }
 
+  float fs = dragon ? 1.7 : 1.0; // the dragon's fins are long, flowing veils
   // pectoral fins
   vec2 P2 = uKoi[b + 2].xy;
   float r2 = uKoi[b + 2].z;
@@ -123,33 +128,83 @@ vec4 drawKoi(int k, vec2 p, vec3 under, float cst) {
   float fin = 1e5;
   for (int s = 0; s < 2; s++) {
     float sg = s == 0 ? 1.0 : -1.0;
-    vec2 fd = normalize(nrm * sg - dir * 0.7);
-    vec2 q = p - (P2 + nrm * sg * r2 * 1.1 - dir * r2 * 0.5 + fd * r2 * 0.6);
+    vec2 fd = normalize(nrm * sg - dir * 0.7 * fs);
+    vec2 q = p - (P2 + nrm * sg * r2 * 1.1 - dir * r2 * 0.5 * fs + fd * r2 * 0.6 * fs);
     vec2 lq = vec2(dot(q, fd), dot(q, vec2(-fd.y, fd.x)));
-    fin = min(fin, (length(lq / vec2(r2 * 1.15, r2 * 0.45)) - 1.0) * r2 * 0.45);
+    fin = min(fin, (length(lq / vec2(r2 * 1.15 * fs, r2 * 0.45)) - 1.0) * r2 * 0.45);
   }
-  // tail fan with a forked end
+  // tail fan with a forked end (a long rippling veil on the dragon)
   vec2 P9 = uKoi[b + 9].xy;
   vec2 td = normalize(P9 - uKoi[b + 8].xy), tn = vec2(-td.y, td.x);
   vec2 tq = p - P9;
-  float tx = dot(tq, td), ty = dot(tq, tn), tl = r2 * 2.3;
-  float tail = max(abs(ty) - (0.002 + max(tx, 0.0) * 0.8), max(-tx, tx - tl));
+  float tx = dot(tq, td), ty = dot(tq, tn), tl = r2 * (dragon ? 4.2 : 2.3);
+  float spread = dragon ? 0.95 * (1.0 + 0.18 * sin(tx * 140.0 - uT * TAU * 2.0)) : 0.8;
+  float tail = max(abs(ty) - (0.002 + max(tx, 0.0) * spread), max(-tx, tx - tl));
   tail = max(tail, -(length(vec2(tx - tl * 1.1, ty)) - tl * 0.35));
+  // dragon whiskers: two curling barbels from the snout
+  float whisk = 1e5;
+  if (dragon) {
+    vec2 P0 = uKoi[b].xy;
+    vec2 hd = normalize(P0 - uKoi[b + 1].xy), hn = vec2(-hd.y, hd.x);
+    float r0 = uKoi[b].z;
+    for (int s = 0; s < 2; s++) {
+      float sg = s == 0 ? 1.0 : -1.0;
+      vec2 w0 = P0 + hd * r0 * 0.8 + hn * sg * r0 * 0.4;
+      vec2 w1 = w0 + hd * 0.016 + hn * sg * 0.012;
+      vec2 w2 = w1 + hd * 0.012 + hn * sg * (0.018 + 0.006 * sin(uT * TAU + sg));
+      vec2 a0 = p - w0, e0 = w1 - w0, a1 = p - w1, e1 = w2 - w1;
+      whisk = min(whisk, length(a0 - e0 * clamp(dot(a0, e0) / dot(e0, e0), 0.0, 1.0)));
+      whisk = min(whisk, length(a1 - e1 * clamp(dot(a1, e1) / dot(e1, e1), 0.0, 1.0)));
+    }
+    whisk -= 0.0015;
+  }
+
+  // legends carry their own light: a soft halo, strongest at night
+  if (dragon) col += vec3(1.0, 0.8, 0.4) * exp(-max(best, 0.0) * 70.0) * 0.14;
+  if (celestial) col += vec3(0.3, 0.6, 1.0) * exp(-max(best, 0.0) * 45.0) * 0.25 * (0.4 + uDay.y);
 
   float bodyA = smoothstep(uCell * 0.5, -uCell * 0.5, best);
-  float finA = smoothstep(uCell * 0.5, -uCell * 0.5, min(fin, tail)) * 0.65;
-  float a = max(bodyA, finA);
-  if (a <= 0.0) return vec4(0.0);
+  float finA = smoothstep(uCell * 0.5, -uCell * 0.5, min(fin, tail)) * (dragon ? 0.8 : 0.65);
+  float whiskA = smoothstep(uCell * 0.6, 0.0, whisk) * 0.85;
+  float a = max(max(bodyA, finA), whiskA);
+  if (a <= 0.0) return;
 
   bv = clamp(bv, -1.0, 1.0); // fin pixels lie outside the body
-  vec3 base = coat(info.x, bu, bv, info.z);
-  vec3 kc = mix(mix(base, vec3(1.0), 0.3), base * (0.72 + 0.38 * (1.0 - bv * bv)), bodyA);
-  kc *= uLight * uDay.z;
+  vec3 base, finCol;
+  int bodyCode = 0;
+  if (dragon) {
+    // deep metallic gold with a moving highlight stripe and scale glints
+    float sheen = pow(1.0 - abs(bv), 5.0) * (0.6 + 0.4 * sin(bu * 2.0 - uT * TAU));
+    float scale = 0.8 + 0.2 * sin(bu * 11.0) * sin(bv * 7.0);
+    base = (vec3(1.0, 0.58, 0.08) * scale + vec3(0.1, 0.38, 0.5) * sheen) * 1.15;
+    finCol = vec3(1.0, 0.7, 0.25);
+  } else if (celestial) {
+    base = vec3(0.16, 0.18, 0.62);
+    finCol = vec3(0.3, 0.4, 0.95);
+    // stars fixed to the body (in body-local cell units), twinkling
+    vec2 sc = floor(vec2(bu * uKoi[b + 4].z * 2.2, bv * uKoi[b + 4].z) / uCell);
+    float h = hash(sc + info.z * 91.0);
+    if (h > 0.78 && bodyA > 0.5) {
+      float tw = 0.5 + 0.5 * sin(uT * TAU * 2.0 + h * 40.0);
+      base = vec3(1.1 + 0.4 * tw, 1.2, 1.3);
+      bodyCode = h > 0.94 ? G_STAR : G_PLUS;
+    }
+    if (abs(bv) > 0.62 && bodyA > 0.5) { base = vec3(0.55, 1.0, 1.2); bodyCode = edgeCode(vec2(-bdir.y, bdir.x)); } // glowing rim
+  } else {
+    base = coat(info.x, bu, bv, info.z);
+    finCol = mix(base, vec3(1.0), 0.3);
+  }
+  vec3 kc = mix(finCol, celestial || dragon ? base : base * (0.72 + 0.38 * (1.0 - bv * bv)), bodyA);
+  kc = mix(kc, vec3(1.0, 0.95, 0.75), whiskA * (1.0 - bodyA));
+  // legends glow on their own, so they still read at night
+  kc *= mix(uLight * uDay.z, vec3(1.0), info.x > 3.5 ? 0.8 : 0.0);
   kc += uLight * cst * uDay.x * 0.3 * (1.0 - info.y);
   // deeper = darker, less saturated, closer to the water color
-  kc = mix(kc, vec3(dot(kc, vec3(0.333))), info.y * 0.45);
-  kc = mix(kc, under * 1.15, info.y * 0.6);
-  return vec4(kc, a);
+  float dw = info.x > 3.5 ? 0.0 : info.y;
+  kc = mix(kc, vec3(dot(kc, vec3(0.333))), dw * 0.45);
+  kc = mix(kc, col * 1.15, dw * 0.6);
+  col = mix(col, kc, a);
+  if (bodyCode != 0) code = bodyCode;
 }
 
 void main() {
@@ -195,9 +250,16 @@ void main() {
   col += uLight * cst * uDay.x * 0.26;
 
   // koi (already sorted deepest first)
-  for (int k = 0; k < 4; k++) {
-    vec4 kc = drawKoi(k, p, col, cst);
-    col = mix(col, kc.rgb, kc.a);
+  for (int k = 0; k < 5; k++) drawKoi(k, p, col, cst, code);
+
+  // golden dragon sparkle trail
+  for (int i = 0; i < 8; i++) {
+    vec4 s = uTrail[i];
+    if (s.z <= 0.0) continue;
+    vec2 d = p - s.xy;
+    float dd = dot(d, d);
+    col += vec3(1.0, 0.85, 0.45) * s.z * exp(-dd * 6000.0) * 0.6;
+    if (dd < uCell * uCell * 0.5 && s.z > 0.25) { col = max(col, vec3(1.0, 0.9, 0.55) * s.z); code = G_STAR; }
   }
 
   // lily pads (live positions from pads.ts), bobbing a little

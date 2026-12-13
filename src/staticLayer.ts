@@ -15,7 +15,8 @@ export const lotusRel = new Float32Array(12);
 /** anchor x, length, phase, thickness */
 export const strands = new Float32Array(64);
 
-function rng(seed: number) {
+/** Small seeded PRNG (mulberry32). */
+export function rng(seed: number) {
   return () => {
     seed = (seed + 0x6d2b79f5) | 0;
     let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -28,8 +29,9 @@ const smooth = (e0: number, e1: number, x: number) => {
   return s * s * (3 - 2 * s);
 };
 
-export function bakeStatic(gl: GL, cols: number, rows: number) {
-  const A = cols / rows, cell = 1 / rows, rnd = rng(20261213);
+/** seed: the page-load layout seed, so a resize re-lays the same pond for the new shape. */
+export function bakeStatic(gl: GL, cols: number, rows: number, seed: number) {
+  const A = cols / rows, cell = 1 / rows, rnd = rng(seed);
 
   // pads: mostly on the right, the rest along the edges
   const pads: number[][] = []; // cx, cy, r, notch angle, hue, shade

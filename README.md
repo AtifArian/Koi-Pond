@@ -1,7 +1,7 @@
 # living pond
 
 A full-screen koi pond drawn in text glyphs. Raw WebGL2, no runtime dependencies.
-Motion runs on a 20 s loop and the day cycle on a 40 s loop (morning → gold peak → blue dusk → firefly night → slow dawn → morning), so the whole scene repeats seamlessly every 40 s.
+The day cycle runs on a seamless 40 s loop: morning → gold peak → blue dusk → firefly night → slow dawn → morning. Every page load rolls a new pond: pad and lotus layout, stones, willow, and each koi's coat and wandering. The koi drift on smooth random curves that never repeat.
 
 ## Run
 
@@ -26,18 +26,30 @@ Before you share links, set `og:image` in `index.html` to an absolute URL on you
 | press / drag | the wand dips in and swirls the water; lily pads (and their lotus) get dragged along and spin. Koi near the wand follow its light and circle it |
 | hold still while pressed | a slow whirl keeps turning |
 | quick tap / click | drops food (the two nearest koi swim up to eat it) and nudges nearby pads away |
-| `D` | debug HUD: fps, frame ms, cell size, grid |
+| `D` | debug HUD: fps, frame ms, cell size, grid, seed, day-cycle time |
 | `C` | code panel with this project's source (loaded on demand) |
 
-Koi stay deterministic when left alone. Food and the wand's light add a temporary offset to a koi's loop path. A koi notices the dipped wand only within 0.25 of the pond height and lets go about 2 s after the wand leaves the water. The offsets fall back to exactly zero, and the koi rejoin their loops.
+Food and the wand's light add a temporary offset to a koi's wandering curve. A koi notices the dipped wand only within 0.25 of the pond height and lets go about 2 s after the wand leaves the water. The offsets fall back to exactly zero, and the koi carry on wandering.
+
+### Legendary fish (easter egg)
+
+Two rare visitors, each with its own trigger. When one arrives, a small "a rare event" notice pops up, and its time of day lasts 20 s longer while it swims through.
+
+| Legend | When | Cheat code | On a phone |
+| --- | --- | --- | --- |
+| golden dragon koi: big, gold, long veil fins, whiskers, sparkle trail | daytime only | type `anhu` | tap "living pond" 7 times |
+| celestial koi: indigo body full of twinkling stars, glowing rim | night only | type `naba` | hold "living pond" for 2 s |
+
+Each page load has a 1 in 25 chance of one of them, and every day cycle adds a 1 in 50 chance. A random visit waits for its time of day. A cheat code fast-forwards the sky to it. `?legend=dragon` or `?legend=celestial` puts one in the middle of the pond (for screenshots, works with `?t=`).
 
 ## URL options
 
 - `?q=low|mid|high`: fixed cell size of 12 / 8 / 6 px; turns off adaptive quality
 - `?fps=30`: caps the frame rate
-- `?t=24`: freezes time at 24 s (dusk). Compare `?t=39.99` and `?t=0` to check the seam.
+- `?seed=123`: reproduces one pond layout. The D HUD shows the current seed.
+- `?t=24`: freezes time at 24 s (dusk). Compare `?t=39.99` and `?t=0` to check the day seam.
 
-`npm run check` asserts the seam numerically. Across 40 s → 0 s, no palette or koi step may be bigger than an ordinary frame step, and the koi pose at 0 s must equal the pose at 20 s and 40 s.
+`npm run check` asserts the day seam numerically: no palette step across 40 s → 0 s may be bigger than an ordinary frame step. It also checks that koi move smoothly, stay inside the pond and do not repeat.
 
 ## How it renders
 
@@ -65,7 +77,7 @@ src/main.ts         setup, loop, resize, adaptive quality, HUD, keys
 src/gl.ts           WebGL2 helpers
 src/atlas.ts        glyph atlas
 src/timeline.ts     CUE table, day palette, dragonfly, fireflies
-src/koi.ts          koi paths, spines, feeding
+src/koi.ts          koi wandering, spines, feeding, wand lure
 src/interact.ts     wand: ripples, swirl, tap-to-feed
 src/staticLayer.ts  stone bake + pad / lotus / willow layout
 src/pads.ts         floating pads: swirl drag, tap push, spring home

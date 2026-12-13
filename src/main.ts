@@ -4,8 +4,8 @@ import glyphFrag from './shaders/glyph.frag?raw';
 import { program, locations, texture, fboTarget, type GL } from './gl';
 import { buildAtlas } from './atlas';
 import { LOOP, DAY, pal, palette, fly, dragonfly, fire, fireflies } from './timeline';
-import { koiData, koiInfo, updateKoi, feed, pellets, updatePellets } from './koi';
-import { bakeStatic, lotus, strands, padLook } from './staticLayer';
+import { koiData, koiInfo, updateKoi, initKoi, feed, pellets, updatePellets, trail, summonLegend, legendBusy } from './koi';
+import { bakeStatic, rng, lotus, strands, padLook } from './staticLayer';
 import { padLive, resetPads, pushPads, updatePads } from './pads';
 import { initInput, updateInput, setScale, addRipple, ripples, swirls, swirlA, wand } from './interact';
 
@@ -13,7 +13,9 @@ const params = new URLSearchParams(location.search);
 const QUALITY: Record<string, number> = { low: 12, mid: 8, high: 6 };
 const qCell = QUALITY[params.get('q') ?? ''] ?? 0;
 const fpsCap = Number(params.get('fps')) || 0;
-const frozenT = params.has('t') ? Number(params.get('t')) : -1; // ?t=12 freezes the loop at 12 s
+const frozenT = params.has('t') ? Number(params.get('t')) : -1; // ?t=24 freezes time at 24 s
+// New pond on every load: pad layout, koi wandering and coats. ?seed=123 reproduces one.
+const seed = params.has('seed') ? Number(params.get('seed')) | 0 : Math.floor(Math.random() * 2 ** 31);
 const reducedMQ = matchMedia('(prefers-reduced-motion: reduce)');
 
 const canvas = document.getElementById('c') as HTMLCanvasElement;
@@ -46,7 +48,7 @@ function start(gl: GL) {
   const sceneProg = program(gl, vert, sceneFrag);
   const glyphProg = program(gl, vert, glyphFrag);
   const S = locations(gl, sceneProg, [
-    'uGrid', 'uCell', 'uT', 'uDeep', 'uShallow', 'uLight', 'uDay', 'uKoi', 'uKoiInfo', 'uLotus', 'uStrand', 'uPad', 'uPadLook',
+    'uGrid', 'uCell', 'uT', 'uDeep', 'uShallow', 'uLight', 'uDay', 'uKoi', 'uKoiInfo', 'uTrail', 'uLotus', 'uStrand', 'uPad', 'uPadLook',
     'uFly', 'uFlyWing', 'uFire', 'uFood', 'uRipple', 'uSwirl', 'uSwirlA', 'uWand', 'uStatic',
   ] as const);
   const G = locations(gl, glyphProg, ['uScene', 'uAtlas', 'uRes', 'uCellPx', 'uRows', 'uGain'] as const);
@@ -96,7 +98,7 @@ function start(gl: GL) {
     fboTarget(gl, fbo, sceneTex, cols, rows);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, staticTex);
-    bakeStatic(gl, cols, rows);
+    bakeStatic(gl, cols, rows, seed);
     resetPads();
 
     gl.useProgram(sceneProg);
@@ -139,12 +141,16 @@ function start(gl: GL) {
     hudFrames++;
     hudMs += dt;
     if (now - hudT < 500) return;
-    hud.textContent = `${(hudFrames * 1000 / (now - hudT)).toFixed(0)} fps · ${(hudMs / hudFrames).toFixed(1)} ms · cell ${cellCss}px · ${cols}×${rows}`;
+    hud.textContent = `${(hudFrames * 1000 / (now - hudT)).toFixed(0)} fps · ${(hudMs / hudFrames).toFixed(1)} ms · cell ${cellCss}px · ${cols}×${rows} · seed ${seed} · day ${(((dayT % DAY) + DAY) % DAY).toFixed(1)}s`;
     hudFrames = 0; hudMs = 0; hudT = now;
   }
 
   // ---- loop ----
   let raf = 0, running = false, last = 0, clock = 0;
+  // Day-cycle time runs apart from the motion clock so a legend can stretch its phase
+  // (rate < 1) and a cheat code can fast-forward to it (rate > 1). The palette is continuous,
+  // so changing the rate never makes a jump.
+  let dayT = 0, prevClock = -1, dayRate = 1, dtc = 0;
   const minDt = fpsCap ? 1000 / fpsCap - 1 : 0;
   const onEat = (x: number, y: number) => addRipple(x, y, 0.5);
 
@@ -155,10 +161,15 @@ function start(gl: GL) {
     last = now;
 
     clock = frozenT >= 0 ? frozenT : (now / 1000) * (reduced ? 0.25 : 1);
+    if (prevClock < 0) dayT = clock;
+    dtc = Math.max(0, Math.min(clock - prevClock, 0.25)); // capped so a resumed tab does not jump the sky
+    dayT = frozenT >= 0 ? frozenT : dayT + dtc * dayRate;
+    prevClock = clock;
     const t = ((clock % LOOP) + LOOP) % LOOP; // motion loop
-    const day = ((clock % DAY) + DAY) % DAY; // day cycle
+    const day = ((dayT % DAY) + DAY) % DAY; // day cycle
     palette(day);
     updateInput(now / 1000, reduced);
+    legendTick(day);
     updateKoi(clock, aspect, koiScale, wand[0], wand[1], wand[2] > 0.5);
     updatePellets(clock, onEat);
     updatePads(dt / 1000);
@@ -175,6 +186,7 @@ function start(gl: GL) {
     gl.uniform4f(S.uDay, pal[9], pal[10], pal[11], reduced ? 0 : pal[9]);
     gl.uniform4fv(S.uKoi, koiData);
     gl.uniform4fv(S.uKoiInfo, koiInfo);
+    gl.uniform4fv(S.uTrail, trail);
     gl.uniform4fv(S.uPad, padLive);
     gl.uniform4fv(S.uLotus, lotus);
     gl.uniform4f(S.uFly, fly[0], fly[1], fly[2], fly[3]);
@@ -232,6 +244,84 @@ function start(gl: GL) {
     pushPads(x, y, 0.2);
   });
 
+  // ---- legendary fish (easter egg) ----
+  // The golden dragon only visits by day, the celestial koi only by night, and while one visits
+  // the day cycle slows so its phase lasts 20 s longer.
+  // Rare: 1 in 25 page loads, plus 1 in 50 per day cycle on long visits (waits for its phase).
+  // Cheat codes fast-forward the sky to the right phase: typing "anhu" = golden dragon,
+  // "naba" = celestial. Phones: tap "living pond"
+  // 7 times = golden dragon, hold it 2 s = celestial. ?legend=dragon|celestial shows one mid-pond.
+  const lrand = rng(seed ^ 0x1e9e);
+  const NAME = { 4: 'golden dragon koi', 5: 'celestial koi' } as const;
+  // day-cycle windows (s into DAY) where each may enter: full day (night 0) and full night
+  // (night factor 1 over 26..31); with the 5 s slow-down they end by 17 / 33, still in phase
+  const WIN = { 4: [5, 12], 5: [25.5, 28] } as const;
+  const EXTRA = 20, SLOW = 0.2; // +20 s: 25 s real covers 5 s of day-cycle time
+  const toast = document.getElementById('toast') as HTMLElement;
+  let toastAt = -1, toastKind: 4 | 5 = 4, toastTimer = 0, lastCycle = -1;
+  let want: 0 | 4 | 5 = 0, rush = false, hold = 0;
+  function legend(kind: 4 | 5, fast: boolean) {
+    if (legendBusy(clock) || (want && !fast)) return; // a cheat code overrides a waiting random visit
+    want = kind;
+    rush = fast;
+  }
+  function legendTick(day: number) {
+    dayRate = 1;
+    if (hold > 0) { // stretch the legend's phase
+      dayRate = SLOW;
+      hold -= dtc * (1 - SLOW);
+    }
+    if (want) {
+      const [w0, w1] = WIN[want];
+      if (day >= w0 && day < w1) {
+        summonLegend(want, clock, lrand);
+        toastAt = clock + 4; // announce once it is swimming in
+        toastKind = want;
+        hold = EXTRA;
+        want = 0;
+      } else if (rush) dayRate = 8; // ~5 s at most to reach the right phase
+    }
+    if (toastAt >= 0 && clock >= toastAt) {
+      toastAt = -1;
+      toast.textContent = `a rare event · the ${NAME[toastKind]} has appeared`;
+      toast.classList.add('on');
+      clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => toast.classList.remove('on'), 6000);
+    }
+    const cycle = Math.floor(dayT / DAY);
+    if (frozenT < 0 && cycle !== lastCycle) {
+      if (lastCycle >= 0 && lrand() < 1 / 50) legend(lrand() < 0.5 ? 4 : 5, false);
+      lastCycle = cycle;
+    }
+  }
+  const lp = params.get('legend');
+  if (lp === 'dragon' || lp === 'celestial') {
+    const now = frozenT >= 0 ? frozenT : performance.now() / 1000;
+    summonLegend(lp === 'dragon' ? 4 : 5, now - 12, lrand);
+  } else if (lrand() < 1 / 25) legend(lrand() < 0.5 ? 4 : 5, false);
+
+  let keys: string[] = [];
+  addEventListener('keydown', (e) => {
+    keys = [...keys, e.key.toLowerCase()].slice(-4);
+    const typed = keys.slice(-4).join('');
+    if (typed === 'anhu') { keys = []; legend(4, true); }
+    else if (typed === 'naba') { keys = []; legend(5, true); }
+  });
+  const title = document.getElementById('title')!;
+  let taps = 0, tapT = 0, holdTimer = 0;
+  title.addEventListener('pointerdown', () => {
+    holdTimer = window.setTimeout(() => { taps = 0; legend(5, true); }, 2000);
+  });
+  title.addEventListener('pointerup', () => {
+    clearTimeout(holdTimer);
+    const now = performance.now();
+    taps = now - tapT < 600 ? taps + 1 : 1;
+    tapT = now;
+    if (taps >= 7) { taps = 0; legend(4, true); }
+  });
+  title.addEventListener('pointercancel', () => clearTimeout(holdTimer));
+
+  initKoi(rng(seed ^ 0x5eed));
   rebuild();
   sync();
 }

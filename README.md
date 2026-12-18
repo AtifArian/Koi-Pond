@@ -125,8 +125,8 @@ Measured on a desktop (Chrome, 873×949 canvas):
 
 How it stays light:
 
-- devicePixelRatio is capped at 1.5. The default cell is 8 CSS px.
-- Adaptive quality: if the 60-frame average is over 18 ms, cells grow by 2 px (max 14). If it stays under 10 ms for 5 s, cells shrink by 2 px (min 6). The check measures the rAF interval; on a 60 Hz display that never drops below 16.7 ms, so cells only shrink on high-refresh displays.
+- devicePixelRatio is capped at 1.5 (2 on screens under 600 px). The cell size auto-fits the viewport on launch and on resize: about 180 cells across the geometric-mean side (√(width×height)), so a 1920×1080 screen gets 8 px cells and smaller screens get proportionally smaller glyphs instead of fewer, chunkier ones. Capped at 8 CSS px, floored at about 6 device px.
+- Adaptive quality: if the 60-frame average is over 18 ms, cells grow by 2 px (max 14). If it stays under 10 ms for 5 s, cells shrink by 2 px (never below the auto-fit size). The check measures the rAF interval; on a 60 Hz display that never drops below 16.7 ms, so cells only shrink on high-refresh displays.
 - The glyph atlas is redrawn at the real cell size whenever the grid changes and read with `texelFetch`. A single atlas built at startup and shrunk with mipmaps blurred the glyphs into dots at 8 px.
 - Rendering pauses when the tab is hidden or the canvas is off-screen.
 - `prefers-reduced-motion`: time runs at 0.25×, sparkles and ripples are off, and swirls are weaker.

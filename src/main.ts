@@ -73,17 +73,34 @@ function start(gl: GL) {
   let reduced = reducedMQ.matches;
   reducedMQ.addEventListener('change', () => { reduced = reducedMQ.matches; });
 
-  // Phones: 8 px cells give only ~48 columns on a 390 px screen, which looks blocky.
-  // Small screens use 5 px cells and allow DPR 2 so the tiny glyphs stay crisp (still < 1.4 M px).
+  // Auto-fit: pick the cell size so every screen gets about the same character density as a
+  // 1920×1080 desktop at 8 px cells (~180 cells across the viewport's geometric-mean side).
+  // Fixed pixel cells made glyphs look huge on small screens; this scales them to the viewport.
+  // Capped at 8 px so big screens keep the original look, and floored at ~6 device px so the
+  // glyphs in the atlas stay legible. ?q= still forces a fixed size.
   const isSmall = () => Math.min(innerWidth, innerHeight) < 600;
+  const TARGET_CELLS = 180, MAX_CELL = 8, MIN_CELL_CSS = 3, MIN_CELL_DEV = 6;
+  const dprFor = (sm: boolean) => Math.min(devicePixelRatio || 1, sm ? 2 : 1.5);
+  function fitCell(sm: boolean) {
+    const fit = Math.sqrt(innerWidth * innerHeight) / TARGET_CELLS;
+    const floor = Math.max(MIN_CELL_CSS, MIN_CELL_DEV / dprFor(sm));
+    return Math.min(MAX_CELL, Math.max(floor, fit));
+  }
   let small = isSmall();
-  let cellCss = qCell || (small ? 5 : 8), cellPx = 0, cols = 0, rows = 0, aspect = 1, koiScale = 1;
+  let baseCell = qCell || fitCell(small);
+  let cellCss = baseCell, cellPx = 0, cols = 0, rows = 0, aspect = 1, koiScale = 1;
   let warmUntil = 0, acc = 0, accN = 0, fastSince = -1;
   const adaptive = !qCell;
+  let lastW = innerWidth, lastH = innerHeight;
 
   function rebuild() {
-    if (adaptive && isSmall() !== small) { small = !small; cellCss = small ? 5 : 8; }
-    const dpr = Math.min(devicePixelRatio || 1, small ? 2 : 1.5);
+    if (adaptive && (innerWidth !== lastW || innerHeight !== lastH || isSmall() !== small)) {
+      // viewport changed (resize / rotate): refit from scratch, dropping any quality step-down
+      small = isSmall();
+      baseCell = cellCss = fitCell(small);
+      lastW = innerWidth; lastH = innerHeight;
+    }
+    const dpr = dprFor(small);
     canvas.width = Math.round(innerWidth * dpr);
     canvas.height = Math.round(innerHeight * dpr);
     cellPx = Math.max(2, Math.round(cellCss * dpr));
@@ -128,7 +145,7 @@ function start(gl: GL) {
     if (avg > budget * 1.08 && cellCss < 14) {
       cellCss += 2;
       rebuild();
-    } else if (avg < budget * 0.6 && cellCss > 6) {
+    } else if (avg < budget * 0.6 && cellCss - 2 >= baseCell) {
       if (fastSince < 0) fastSince = now;
       else if (now - fastSince > 5000) { cellCss -= 2; rebuild(); }
     } else fastSince = -1;
@@ -141,7 +158,7 @@ function start(gl: GL) {
     hudFrames++;
     hudMs += dt;
     if (now - hudT < 500) return;
-    hud.textContent = `${(hudFrames * 1000 / (now - hudT)).toFixed(0)} fps · ${(hudMs / hudFrames).toFixed(1)} ms · cell ${cellCss}px · ${cols}×${rows} · seed ${seed} · day ${(((dayT % DAY) + DAY) % DAY).toFixed(1)}s`;
+    hud.textContent = `${(hudFrames * 1000 / (now - hudT)).toFixed(0)} fps · ${(hudMs / hudFrames).toFixed(1)} ms · cell ${cellCss.toFixed(1)}px · ${cols}×${rows} · seed ${seed} · day ${(((dayT % DAY) + DAY) % DAY).toFixed(1)}s`;
     hudFrames = 0; hudMs = 0; hudT = now;
   }
 
